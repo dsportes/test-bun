@@ -1,0 +1,21 @@
+{
+  "name": "test-bun",
+  "module": "index.ts",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "typecheck": "bun check",
+    "server": "bun run --inspect-wait=localhost:4000/ src/server.ts",
+    "debug": "bun run --inspect-wait=localhost:4000/ src/index.ts",
+    "run": "bun run src/index.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "typescript": "^7"
+  },
+  "dependencies": {
+    "@msgpack/msgpack": "^3.1.3"
+  }
+}
