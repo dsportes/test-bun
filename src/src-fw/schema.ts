@@ -126,6 +126,7 @@ export class DocClass {
   readonly svc: string
   readonly docCl: string
   readonly subClBy: string
+  readonly sync: boolean
   readonly pk!: Idx
   private indexes: Map<string, Idx> = new Map()
   private subClasses: Map<string, Function> = new Map()
@@ -145,28 +146,30 @@ export class DocClass {
     - `svc`: code du service
     - `docCl`: nom de la classe du document.
     - `subClBy`: il existe une sous-classe d'implementation selon la valeur de cette propriété
+    - `sync`: true si le document est _synchronisable_
     - `indexes: { p1_p2: TYPE, p3: TYPE ... }`
       - une entrée par _index_ donne, le nom de la propriété `p1` (ou `p1_`) ou le tuple `p2_p3`.
       - le premier index cité est la _clé primaire_, type `PKEY` (c'est la seule de ce type).
     p1_ : indique que p1 est un base64 ET n'a pas a être haché. 
     p1_p2_ : le dernier _ est ignoré.
   */
-  constructor (svc: string, docCl: string, subClBy: string, indexes: any) {
+  constructor (svc: string, docCl: string, subClBy: string, sync: boolean, indexes: any) {
     this.svc = assertSvc(Syntax.svc(svc))
     this.docCl = Syntax.doc(docCl)
     if (DocClass.docClasses.has(this.fullName))
       assert(docCl, 'duplicatedocclass', this.fullName)
     this.subClBy = subClBy ? Syntax.prop(subClBy) : ''
+    this.sync = sync
 
     for(const p in indexes) {
       const pt: propType = indexes[p]
       const nohash = p.endsWith('_')
       const name =  nohash ? p.substring(0, p.length - 1) : p
-      if (this.indexes.has(name))
-        assert(docCl, 'duplicatedocclassprop', this.fullName + '.' + name)
+      assert(!this.indexes.has(name), 'duplicatedocclassprop', this.fullName + '.' + name)
       const tuple = name.split('_')
       for (const x of tuple) assert(Syntax.prop(x), 'docclasspropsyntax', this.fullName + '.' + x)
-      if (pt > propType.HKEY && tuple.length !== 1) assert(false, 'tupleforbidden', p)
+      assert(!(pt > propType.HKEY && tuple.length !== 1), 'tupleforbidden', this.fullName + '.' + p)
+      assert(!((pt === propType.HKEY || pt === propType.HSET) && !this.sync), 'docclasssyncrequired', this.fullName + '.' + p)
       const idx =  { name, nohash, pt, tuple }
       this.indexes.set(p, idx)
       if (!this.pk && pt === propType.PKEY) this.pk = idx

@@ -5,7 +5,7 @@ import { DocStatus, $Document } from './document'
 import { DocClass } from './schema'
 import { type Row, AppExc, type SrvStatus } from './base'
 import { Operation } from './operation'
-import { Registry } from './registry'
+import { updType, DBabstract } from './DBabstract'
 
 
 export type CacheEntry = {
@@ -299,7 +299,6 @@ export class Cache {
   commit () {
     AppExc.assert(this.db, 'db')
     const updates: CacheItem[] = []
-    // @ts-expect-error
     const db: DBabstract = this.op.db
     this.op.impactedSubs = new ImpactedSubs()
     for (const [k, ci] of this.docs) {
