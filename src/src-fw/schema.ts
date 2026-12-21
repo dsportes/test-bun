@@ -253,3 +253,36 @@ export class DocClass {
 
 }
 
+export type DefItem = [ string, string, number, string?, number? ]
+/* 
+`Descr.def(svc: string, def: Def, args: string, ...creds: string[])`
+- `svc` : par exemple AS2
+- `def` : par exemple 
+    new Def('Auteur', 'pk', 0) --> `Auteur:$0`
+    new Def('Auteur', 'autid', 0) --> `Auteur/autid:$0`
+    new Def('Publication', 'autid', 0, 'sujets', 1) --> `Publication/autid:$0/sujets:$1`
+- `args` : une lettre `v` ou `s` pour chaque argument indiquant si l'argument est une _valeur_ ou un _set de valeurs_. 
+  - par exemple `ass` signifie: 3 arguments, `$0` étant une valeur et `$1` et `$2` étant des sets de valeurs.
+- `creds` : pour chaque groupe une liste credentials: `[cred1, cred2, cred3]`
+  - cred1 = new CredA('redac', '1') --> `redac@1`
+  - cred2 = new CredB('credaut', 0) --> `credaut@$0`
+  - cred3 = new CredC('redac', 'Auteur', 0, 'section') --> `redac@{Auteur@$0.section}`
+  - Un terme de la liste référence le nom d'un credential et donne son ID selon trois formats possibles:
+    - (A) `@1` : credential d'ID explicite 1.
+    - (B) `@$i` : credential dont l'ID est le ième argument de la définition.
+    - (C) `@{docCl@$i.prop}` : 
+      - `docCl` : classe du document.
+      - `$i` : argument donnant sa _pk_.
+      - `prop` : propriété du document donnant l'ID du credential.
+*/
+export class Def {
+
+  svc: string
+
+  constructor (svc: string, defItem: DefItem, args: string) {
+    this.svc = svc
+  }
+
+
+}
+
