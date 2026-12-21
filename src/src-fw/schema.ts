@@ -101,20 +101,44 @@ type hitem = {
 export class DocClass {
   private static docClasses: Map<string, DocClass> = new Map()
 
+  static all () : DocClass[] { return Array.from(this.docClasses.values())}
+
   /* Retourne le descriptif de la classe de document svc/docCl - AppExc si non trouvé */
   static of (svc: string, docCl: string) : DocClass {
     return assert(this.docClasses.get(svc + '/' + docCl), 'unknowndocclass', svc + '/' + docCl)
   }
 
+  get fullName () : string { return this.svc + '/' + this.docCl }
+  get dbName () : string { return (this.svc + '$' + this.docCl).toUpperCase() }
+
+  /* Retourne la classe (Function) associée à la propriété prop
+  ou la classe racine du document.
+  */
+  subClass (prop?: string) : Function | undefined {
+    return prop ? this.subClasses.get(prop) : this.defaultClass
+  }
+
+  setClass (clazz: Function, prop? : string) {
+    if (prop) this.subClasses.set(assert(Syntax.prop(prop), 'docclasspropsyntax', this.fullName + '.' + prop), clazz)
+    else this.defaultClass = clazz
+  }
+
   readonly svc: string
   readonly docCl: string
   readonly subClBy: string
-  readonly pk: Idx | undefined
+  readonly pk!: Idx
   private indexes: Map<string, Idx> = new Map()
+  private subClasses: Map<string, Function> = new Map()
+  private defaultClass: Function | undefined = undefined
+  get defClass () { return this.defaultClass }
+
+  allIdx () { return this.indexes.values() }
+
+  pkValue (src: any) { return this.idxValue(this.pk, src) }
 
   /* Retourne le descriptif de l'index 'p1_p2' - AppExc si non trouvé */
   idxOf (name: string) : Idx {
-    return assert(this.indexes.get(name), 'unknowndocclassprop', this.svc + '/' + this.docCl + '.' + name)
+    return assert(this.indexes.get(name), 'unknowndocclassprop', this.fullName + '.' + name)
   }
 
   /* Déclatration d'une classe de document
@@ -130,24 +154,29 @@ export class DocClass {
   constructor (svc: string, docCl: string, subClBy: string, indexes: any) {
     this.svc = assertSvc(Syntax.svc(svc))
     this.docCl = Syntax.doc(docCl)
+    if (DocClass.docClasses.has(this.fullName))
+      assert(docCl, 'duplicatedocclass', this.fullName)
     this.subClBy = subClBy ? Syntax.prop(subClBy) : ''
 
     for(const p in indexes) {
       const pt: propType = indexes[p]
       const nohash = p.endsWith('_')
       const name =  nohash ? p.substring(0, p.length - 1) : p
+      if (this.indexes.has(name))
+        assert(docCl, 'duplicatedocclassprop', this.fullName + '.' + name)
       const tuple = name.split('_')
-      for (const x of tuple) assert(Syntax.prop(x), 'docclasspropsyntax', x)
+      for (const x of tuple) assert(Syntax.prop(x), 'docclasspropsyntax', this.fullName + '.' + x)
       if (pt > propType.HKEY && tuple.length !== 1) assert(false, 'tupleforbidden', p)
       const idx =  { name, nohash, pt, tuple }
       this.indexes.set(p, idx)
       if (!this.pk && pt === propType.PKEY) this.pk = idx
     }
+    assert(this.pk, 'docclasswithoutpk', this.fullName)
     
-    DocClass.docClasses.set(svc + '/' + docCl, this)
+    DocClass.docClasses.set(this.fullName, this)
   }
 
-  /* Retourne la valeur indexable de la propriété 'name' dans l'objet obj seon son TYPE
+  /* Retourne la valeur indexable de la propriété 'idx' dans l'objet obj seon son TYPE
     Retourne des valeurs par défaut si obj[name] n'existe pas
       - 0 pour INT, 0.0 pour FLOAT, '' pour string
     Pour PKEY KEY HKEY retourne : 
@@ -155,8 +184,8 @@ export class DocClass {
       - pour une propriété p1: "v1" où v1 est la valeur de p1, OU shaS(v1) si p1 est "nohash"
     Pour SET HSET retourne : "h0,h1,...," où h1, h2 ... sont les shaS des valeurs de p1 (est un Array). 
   */
-  idxVal (name: string, obj: any ) : any {
-    const idx = this.idxOf(name)
+  idxValue (idx: Idx, obj: any ) : any {
+    const name = idx.name
     switch (idx.pt) {
       case propType.INT : return obj[name] || 0
       case propType.FLOAT : return obj[name] || 0.0
@@ -181,7 +210,6 @@ export class DocClass {
     return vals.sort().join(',') + ','
   }
 
-
   /* Construit et normalise un historique de valeurs :
     - before: historique avant du set: t2:v1,v2, t1:v3 t0:v4,v5,
     - value: valeur actuelle du set: v9,v8,v1
@@ -193,7 +221,7 @@ export class DocClass {
     - A t0 (antérieurement à t), la propriété avait les valeurs v4 et V5 (et peut-être v1 v2 v3)
       toutes celles citées avant. Une valeur apparaît sous l'instant ti qui l'a eu en dernier.
   */
-  rebuildHist (before: string, value: string, v: number) : string {
+  static rebuiltHist (before: string, value: string, v: number) : string {
     const bef = before ? before.split(' ') : []
     if (bef.length === 0) return v + ':' + value
     const an = value.split(',')

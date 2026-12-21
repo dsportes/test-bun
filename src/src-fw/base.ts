@@ -28,6 +28,22 @@ export abstract class AOperation {
   async run () {  }
 }
 
+export type SrvStatus = {
+  now?: number,
+  st: number,
+  at: number,
+  txt: string
+}
+
+export interface Row {
+  _org?: string
+  pk: string // primary key (hash)
+  v: number // version: time de la dernière opération de création / maj / suppression
+  maxLife?: number // time de fin de vie programmée par l'application (EPOCH en MINUTES)
+  deleted?: boolean
+  data: Uint8Array | null, // null si DELETED
+}
+
 /* Classe AppExc ********************************************************/
 export class AppExc {
   /* codes:
