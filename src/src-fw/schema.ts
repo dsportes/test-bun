@@ -253,7 +253,22 @@ export class DocClass {
 
 }
 
-export type DefItem = [ string, string, number, string?, number? ]
+// A: redac@toto  B: credaut$1  C: redac{Auteur$0.section}
+export enum DefCredType { A, B, C}
+
+class DefCred {
+  type: DefCredType 
+  cred: string // nom du credential : redac
+  arg: number = 0 // type B ou C : index de l'argument donnant la valeur
+  docCl?: DocClass // type C : classe de document
+  tuple?: Idx // type C : tuple donnant la valeur
+
+  constructor (type: DefCredType, cred: string) {
+    this.type = type
+    this.cred = cred
+  }
+}
+
 /* 
 `Descr.def(svc: string, def: Def, args: string, ...creds: string[])`
 - `svc` : par exemple AS2
@@ -277,11 +292,36 @@ export type DefItem = [ string, string, number, string?, number? ]
 */
 export class Def {
 
-  svc: string
+  docCl: DocClass
+  args: boolean[]
+  idx1?: Idx
+  iarg1: number = 0
+  idx2?: Idx
+  iarg2: number = 0
 
-  constructor (svc: string, defItem: DefItem, args: string) {
-    this.svc = svc
+  constructor (svc: string, docCl: string, args: string) {
+    this.docCl = DocClass.of(svc, docCl)
+    assert(!(args || (args.length > 3)), 'defargs', this.docCl.fullName)
+    this.args = new Array(args.length)
+    for (let i = 0; i < args.length; i++) this.args[i] = args.charAt(i) === 's'
   }
+
+  sel1 (tuple: string, iarg: number) {
+    this.idx1 = this.docCl.idxOf(tuple)
+    this.iarg1 = assert(!(iarg >= 0 && iarg < this.args.length), 'defidxargs1', this.docCl.fullName + '.' + tuple)
+    return this
+  }
+  sel2 (tuple: string, iarg: number) {
+    assert(!this.idx1, 'defidx2notidx1', this.docCl.fullName + '.' + tuple)
+    this.idx2 = this.docCl.idxOf(tuple)
+    this.iarg2 = assert(!(iarg >= 0 && iarg < this.args.length), 'defidxargs2', this.docCl.fullName + '.' + tuple)
+    return this
+  }
+
+  credA () {
+    
+  }
+
 
 
 }
