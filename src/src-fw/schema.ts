@@ -142,7 +142,7 @@ export class DocClass {
     return assert(this.indexes.get(name), 'unknowndocclassprop', this.fullName + '.' + name)
   }
 
-  /* Déclatration d'une classe de document
+  /* Déclaration d'une classe de document
     - `svc`: code du service
     - `docCl`: nom de la classe du document.
     - `subClBy`: il existe une sous-classe d'implementation selon la valeur de cette propriété
@@ -259,9 +259,10 @@ export enum DefCredType { A, B, C}
 class DefCred {
   type: DefCredType 
   cred: string // nom du credential : redac
-  arg: number = 0 // type B ou C : index de l'argument donnant la valeur
+  idc: string = '' // type A, ID explicite du credential
+  iarg: number = 0 // type B ou C : index de l'argument donnant la valeur
   docCl?: DocClass // type C : classe de document
-  tuple?: Idx // type C : tuple donnant la valeur
+  idx?: Idx // type C : tuple donnant la valeur
 
   constructor (type: DefCredType, cred: string) {
     this.type = type
@@ -270,59 +271,139 @@ class DefCred {
 }
 
 /* 
-`Descr.def(svc: string, def: Def, args: string, ...creds: string[])`
+new Def('AS2', 'Publication', 'vs')
+  .sel('autid', 0)
+  .sel('sujets', 1)
+  .credA(0, 'redac', '1')
+  .credB(0, 'credaut', 0)
+  .credC(0, 'redac', 'Auteur', 0, 'section')
+  .end()
+
+`Descr.def(svc: string, docCl: string, args: string)`
 - `svc` : par exemple AS2
-- `def` : par exemple 
+- `docCl` : classe de document de la définition
+- `args` : une lettre `v` ou `s` pour chaque argument indiquant si l'argument est une _valeur_ ou un _set de valeurs_. 
+  - par exemple `ass` signifie: 3 arguments, `$0` étant une valeur et `$1` et `$2` étant des sets de valeurs.
+
     new Def('Auteur', 'pk', 0) --> `Auteur:$0`
     new Def('Auteur', 'autid', 0) --> `Auteur/autid:$0`
     new Def('Publication', 'autid', 0, 'sujets', 1) --> `Publication/autid:$0/sujets:$1`
-- `args` : une lettre `v` ou `s` pour chaque argument indiquant si l'argument est une _valeur_ ou un _set de valeurs_. 
-  - par exemple `ass` signifie: 3 arguments, `$0` étant une valeur et `$1` et `$2` étant des sets de valeurs.
-- `creds` : pour chaque groupe une liste credentials: `[cred1, cred2, cred3]`
-  - cred1 = new CredA('redac', '1') --> `redac@1`
-  - cred2 = new CredB('credaut', 0) --> `credaut@$0`
-  - cred3 = new CredC('redac', 'Auteur', 0, 'section') --> `redac@{Auteur@$0.section}`
-  - Un terme de la liste référence le nom d'un credential et donne son ID selon trois formats possibles:
-    - (A) `@1` : credential d'ID explicite 1.
-    - (B) `@$i` : credential dont l'ID est le ième argument de la définition.
-    - (C) `@{docCl@$i.prop}` : 
-      - `docCl` : classe du document.
-      - `$i` : argument donnant sa _pk_.
-      - `prop` : propriété du document donnant l'ID du credential.
-*/
-export class Def {
 
-  docCl: DocClass
+Pour la sélection principale et la secondaire (s'il y a lieu)
+.sel('', 0)  --> `docCl/:$0`
+.sel('sujets', 1)  --> `docCl/sujets:$1`
+
+sel(tuple: string, iarg: number)
+  - tuple: propriété / tuple sur lequel filter (ou '' si c'est la primary key)
+  - iarg: indice de l'argument donnant la valeur
+
+Pour chaque credential:
+.credA(0, 'redac', '1') --> `redac@1` (premier du groupe 0)
+.credB(0, 'credaut', 0) --> `credaut@$0` (second du groupe 0)
+.credC(1, 'redac', 'Auteur', 0, 'section') --> `redac@{Auteur@$0.section}` (premier du groupe 1)
+
+credA(igr: number, credname: string, idc: string)
+credB(igr: number, credname: string, iarg: string) 
+credC(igr: number, credname: string, docCl: string, iarg: string, prop: string)
+- igr: indice du groupe
+- credname: nom du credential
+
+  - credA : 
+    - idc: ID explicite du credential
+
+  - credB :
+    - iarg: indice de l'argument donnant l'ID du credential
+
+  - credC :
+    - docCl :classe du document de référence ...
+    - iarg: dont la pk est donnée par l'argument iarg ...
+    - tuple: dont la propriété / tuple 'tuple' donne la valeur de l'ID du credential
+*/
+export class DefClass {
+  private static defClasses : Map<string, DefClass> = new Map()
+  static of (svc: string, name: string) : DefClass { 
+    return assert(this.defClasses.get(svc + '/' + name), 'defclassnotfound', svc + '/' + name)
+  }
+
+  docClass: DocClass
   args: boolean[]
-  idx1?: Idx
-  iarg1: number = 0
-  idx2?: Idx
-  iarg2: number = 0
+  ns: number = 0 // nombre de selections
+  aidx: Idx[] = []
+  iarg: number[] = []
+  creds: DefCred[][] = []
+  name: string = '' // Par exemple 'Publication/auteur:$0/sujets:$1'
 
   constructor (svc: string, docCl: string, args: string) {
-    this.docCl = DocClass.of(svc, docCl)
-    assert(!(args || (args.length > 3)), 'defargs', this.docCl.fullName)
+    this.docClass = DocClass.of(svc, docCl)
+    assert(!(args || (args.length > 3)), 'defargs', this.docClass.fullName)
     this.args = new Array(args.length)
     for (let i = 0; i < args.length; i++) this.args[i] = args.charAt(i) === 's'
   }
 
-  sel1 (tuple: string, iarg: number) {
-    this.idx1 = this.docCl.idxOf(tuple)
-    this.iarg1 = assert(!(iarg >= 0 && iarg < this.args.length), 'defidxargs1', this.docCl.fullName + '.' + tuple)
-    return this
-  }
-  sel2 (tuple: string, iarg: number) {
-    assert(!this.idx1, 'defidx2notidx1', this.docCl.fullName + '.' + tuple)
-    this.idx2 = this.docCl.idxOf(tuple)
-    this.iarg2 = assert(!(iarg >= 0 && iarg < this.args.length), 'defidxargs2', this.docCl.fullName + '.' + tuple)
+  sel (tuple: string, iarg: number) : DefClass {
+    this.aidx[this.ns] = tuple ? this.docClass.idxOf(tuple) : this.docClass.pk
+    this.iarg[this.ns] = assert((iarg >= 0 && iarg < this.args.length) ? iarg : false, 'defidxargs1', this.docClass.fullName + '.' + tuple)
+    this.ns++
     return this
   }
 
-  credA () {
-    
+  private credx (igrp: number, credName: string) : number {
+    // TODO check credName
+    let j = this.creds.length - 1
+    assert(!(igrp < 0 || (igrp > j + 1)), 'defcredigrp', this.docClass.fullName + '[' + igrp + ']')
+    if (igrp > j) { this.creds.push([]); j++ }
+    return j
   }
 
+  credA (igrp: number, credName: string, idc: string) : DefClass {
+    const j = this.credx(igrp, credName) 
+    const dc = new DefCred(DefCredType.A, credName)
+    dc.idc = idc
+    this.creds[j]?.push(dc)
+    return this
+  }
 
+  credB (igrp: number, credName: string, iarg: number) : DefClass {
+    const j = this.credx(igrp, credName) 
+    const dc = new DefCred(DefCredType.B, credName)
+    assert(!(iarg >= 0 && iarg < this.args.length), 'defcrediarg', this.docClass.fullName + '[' + igrp + ']')
+    dc.iarg = iarg
+    this.creds[j]?.push(dc)
+    return this
+  }
+
+  credC (igrp: number, credName: string, docCl: string, iarg: number, tuple: string) : DefClass {
+    const j = this.credx(igrp, credName) 
+    const dc = new DefCred(DefCredType.B, credName)
+    assert(!(iarg >= 0 && iarg < this.args.length), 'defcrediarg', this.docClass.fullName + '[' + igrp + ']')
+    dc.iarg = iarg
+    dc.docCl = DocClass.of(this.docClass.svc, docCl)
+    dc.idx = dc.docCl.idxOf(tuple)
+    this.creds[j]?.push(dc)
+    return this
+  }
+
+  end () : DefClass {
+    const x : string[]= [this.docClass.docCl]
+    for (let i = 0; i < this.ns; i++) {
+      const idx = this.aidx[i]
+      // @ts-expect-error
+      x.push((idx.pt === propType.PKEY ? '' : idx.tuple) + ':$' + this.iarg[i])
+    }
+    this.name = x.join('/')
+    DefClass.defClasses.set(this.docClass.svc + '/' + this.name, this)
+    return this
+  }
+
+  defId (args: string[]) : string {
+    const x : string[]= [this.docClass.docCl]
+    for (let i = 0; i < this.ns; i++) {
+      const idx = this.aidx[i]
+      // @ts-expect-error
+      x.push((idx.pt === propType.PKEY ? '' : idx.tuple) + ':$' + args[i])
+    }
+    return x.join('/')
+  }
 
 }
 
