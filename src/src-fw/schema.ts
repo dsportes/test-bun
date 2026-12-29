@@ -27,11 +27,11 @@ Les `TYPE` sont: `KEY PKEY HKEY SET HSET INT FLOAT STRING`
    
 - `INT FLOAT STRING` : Index de propriété ayant une valeur supportant les comparaisons d'égalité ou d'ordre (LT LE EQ GE GT). Utilisation dans les _report_.
 */
-export enum propType { PKEY, KEY, HKEY, SET, HSET, INT, FLOAT, STRING }
+export enum PropType { PKEY, KEY, HKEY, SET, HSET, INT, FLOAT, STRING }
 
 export type Idx = {
   name: string
-  pt: propType
+  pt: PropType
   tuple: string[]
   nohash: boolean
 }
@@ -42,7 +42,10 @@ const assert = (x: any, code: string, label: string) : any => {
 }
 
 const services: Set<string> = new Set()
-export const declareSvc = (svc: string) => { services.add(assert(Syntax.svc(svc), 'svcsyntax', svc)) }
+export const declareSvc = (svc: string) : string => { 
+  services.add(assert(Syntax.svc(svc), 'svcsyntax', svc)) 
+  return svc
+}
 export const assertSvc = (svc: string) : string => { 
   if (!services.has(svc)) throw new AppExc(3, 'unknownsvc', '', [svc])
   return svc
@@ -71,6 +74,7 @@ export class EnumClass {
   static of (svc: string, name: string) : EnumClass {
     return assert(this.enumClasses.get(svc + '/' + name), 'unknownenumclass', svc + '/' + name)
   }
+  static get size () { return this.enumClasses.size }
 
   readonly svc: string
   readonly name: string
@@ -100,6 +104,7 @@ type hitem = {
 
 export class DocClass {
   private static docClasses: Map<string, DocClass> = new Map()
+  static get size () { return this.docClasses.size }
 
   static all () : DocClass[] { return Array.from(this.docClasses.values())}
 
@@ -162,17 +167,17 @@ export class DocClass {
     this.sync = sync
 
     for(const p in indexes) {
-      const pt: propType = indexes[p]
+      const pt: PropType = indexes[p]
       const nohash = p.endsWith('_')
       const name =  nohash ? p.substring(0, p.length - 1) : p
       assert(!this.indexes.has(name), 'duplicatedocclassprop', this.fullName + '.' + name)
       const tuple = name.split('_')
       for (const x of tuple) assert(Syntax.prop(x), 'docclasspropsyntax', this.fullName + '.' + x)
-      assert(!(pt > propType.HKEY && tuple.length !== 1), 'tupleforbidden', this.fullName + '.' + p)
-      assert(!((pt === propType.HKEY || pt === propType.HSET) && !this.sync), 'docclasssyncrequired', this.fullName + '.' + p)
+      assert(!(pt > PropType.HKEY && tuple.length !== 1), 'tupleforbidden', this.fullName + '.' + p)
+      assert(!((pt === PropType.HKEY || pt === PropType.HSET) && !this.sync), 'docclasssyncrequired', this.fullName + '.' + p)
       const idx =  { name, nohash, pt, tuple }
       this.indexes.set(p, idx)
-      if (!this.pk && pt === propType.PKEY) this.pk = idx
+      if (!this.pk && pt === PropType.PKEY) this.pk = idx
     }
     assert(this.pk, 'docclasswithoutpk', this.fullName)
     
@@ -190,12 +195,12 @@ export class DocClass {
   idxValue (idx: Idx, obj: any ) : any {
     const name = idx.name
     switch (idx.pt) {
-      case propType.INT : return obj[name] || 0
-      case propType.FLOAT : return obj[name] || 0.0
-      case propType.STRING : return obj[name] || ''
+      case PropType.INT : return obj[name] || 0
+      case PropType.FLOAT : return obj[name] || 0.0
+      case PropType.STRING : return obj[name] || ''
     }
     const np = idx.tuple.length
-    if (idx.pt <= propType.HKEY) {
+    if (idx.pt <= PropType.HKEY) {
       // Proriété / tuple ayant des valeurs élémentaires
       const vals: string[] = new Array(np)
       for (let i = 0; i < idx.tuple.length; i++) {
@@ -271,31 +276,10 @@ class DefCred {
 }
 
 /* 
-new Def('AS2', 'Publication', 'vs')
-  .sel('autid', 0)
-  .sel('sujets', 1)
+new Def('AS2', 'Publication', 'autid', 'sujets')
   .credA(0, 'redac', '1')
   .credB(0, 'credaut', 0)
   .credC(0, 'redac', 'Auteur', 0, 'section')
-  .end()
-
-`Descr.def(svc: string, docCl: string, args: string)`
-- `svc` : par exemple AS2
-- `docCl` : classe de document de la définition
-- `args` : une lettre `v` ou `s` pour chaque argument indiquant si l'argument est une _valeur_ ou un _set de valeurs_. 
-  - par exemple `ass` signifie: 3 arguments, `$0` étant une valeur et `$1` et `$2` étant des sets de valeurs.
-
-    new Def('Auteur', 'pk', 0) --> `Auteur:$0`
-    new Def('Auteur', 'autid', 0) --> `Auteur/autid:$0`
-    new Def('Publication', 'autid', 0, 'sujets', 1) --> `Publication/autid:$0/sujets:$1`
-
-Pour la sélection principale et la secondaire (s'il y a lieu)
-.sel('', 0)  --> `docCl/:$0`
-.sel('sujets', 1)  --> `docCl/sujets:$1`
-
-sel(tuple: string, iarg: number)
-  - tuple: propriété / tuple sur lequel filter (ou '' si c'est la primary key)
-  - iarg: indice de l'argument donnant la valeur
 
 Pour chaque credential:
 .credA(0, 'redac', '1') --> `redac@1` (premier du groupe 0)
@@ -321,89 +305,73 @@ credC(igr: number, credname: string, docCl: string, iarg: string, prop: string)
 */
 export class DefClass {
   private static defClasses : Map<string, DefClass> = new Map()
+  static get size () { return this.defClasses.size }
+
   static of (svc: string, name: string) : DefClass { 
     return assert(this.defClasses.get(svc + '/' + name), 'defclassnotfound', svc + '/' + name)
   }
 
   docClass: DocClass
-  args: boolean[]
-  ns: number = 0 // nombre de selections
-  aidx: Idx[] = []
-  iarg: number[] = []
-  creds: DefCred[][] = []
-  name: string = '' // Par exemple 'Publication/auteur:$0/sujets:$1'
+  tupleP: Idx | undefined
+  tupleS: Idx | undefined
+  creds: [DefCred[], DefCred[]] = [[], []]
+  name: string = '' // Par exemple 'Publication/auteur/sujets'
 
-  constructor (svc: string, docCl: string, args: string) {
+  get nbArgs () { return !this.tupleP ? 0 : (!this.tupleS ? 1 : 2) }
+
+  constructor (svc: string, docCl: string, tupleP?: string, tupleS?: string) {
     this.docClass = DocClass.of(svc, docCl)
-    assert(!(args || (args.length > 3)), 'defargs', this.docClass.fullName)
-    this.args = new Array(args.length)
-    for (let i = 0; i < args.length; i++) this.args[i] = args.charAt(i) === 's'
+    this.name = this.docClass.docCl
+    if (tupleP) {
+      this.tupleP = this.docClass.idxOf(tupleP)
+      assert(this.tupleP.pt <= PropType.HSET, 'defselptype', this.docClass.fullName + '.' + this.tupleP?.name)
+      this.name += '/' + tupleP
+      if (tupleS) {
+        assert(this.tupleP.pt !== PropType.PKEY, 'defselsafterpk', this.docClass.fullName + '.' + this.tupleP?.name)
+        this.tupleS = this.docClass.idxOf(tupleS)
+        assert(this.tupleS.pt <= PropType.HSET, 'defselstype', this.docClass.fullName + '.' + this.tupleS?.name)
+      }
+      this.name += '/' + tupleS
+    }
+    DefClass.defClasses.set(this.docClass.svc + '/' + this.name, this)
   }
 
-  sel (tuple: string, iarg: number) : DefClass {
-    this.aidx[this.ns] = tuple ? this.docClass.idxOf(tuple) : this.docClass.pk
-    this.iarg[this.ns] = assert((iarg >= 0 && iarg < this.args.length) ? iarg : false, 'defidxargs1', this.docClass.fullName + '.' + tuple)
-    this.ns++
-    return this
-  }
-
-  private credx (igrp: number, credName: string) : number {
+  private credx (igrp: number, credName: string) {
+    assert(igrp >= 0 && igrp <= 1, 'defcredigrp1', this.docClass.fullName + '[' + igrp + ']')
+    assert((this.tupleP && igrp === 0) || (this.tupleS && igrp === 1), 'defcredigrp2', this.docClass.fullName + '[' + igrp + ']')
     // TODO check credName
-    let j = this.creds.length - 1
-    assert(!(igrp < 0 || (igrp > j + 1)), 'defcredigrp', this.docClass.fullName + '[' + igrp + ']')
-    if (igrp > j) { this.creds.push([]); j++ }
-    return j
   }
 
   credA (igrp: number, credName: string, idc: string) : DefClass {
-    const j = this.credx(igrp, credName) 
+    this.credx(igrp, credName) 
     const dc = new DefCred(DefCredType.A, credName)
     dc.idc = idc
-    this.creds[j]?.push(dc)
+    this.creds[igrp]?.push(dc)
     return this
   }
 
   credB (igrp: number, credName: string, iarg: number) : DefClass {
-    const j = this.credx(igrp, credName) 
+    this.credx(igrp, credName) 
     const dc = new DefCred(DefCredType.B, credName)
-    assert(!(iarg >= 0 && iarg < this.args.length), 'defcrediarg', this.docClass.fullName + '[' + igrp + ']')
+    assert(iarg >= 0 && iarg < this.nbArgs, 'defcrediargb', this.docClass.fullName + '[' + igrp + ']')
     dc.iarg = iarg
-    this.creds[j]?.push(dc)
+    this.creds[igrp]?.push(dc)
     return this
   }
 
   credC (igrp: number, credName: string, docCl: string, iarg: number, tuple: string) : DefClass {
-    const j = this.credx(igrp, credName) 
+    this.credx(igrp, credName) 
     const dc = new DefCred(DefCredType.B, credName)
-    assert(!(iarg >= 0 && iarg < this.args.length), 'defcrediarg', this.docClass.fullName + '[' + igrp + ']')
+    assert(iarg >= 0 && iarg < this.nbArgs, 'defcrediargc', this.docClass.fullName + '[' + igrp + ']')
     dc.iarg = iarg
     dc.docCl = DocClass.of(this.docClass.svc, docCl)
     dc.idx = dc.docCl.idxOf(tuple)
-    this.creds[j]?.push(dc)
+    this.creds[igrp]?.push(dc)
     return this
-  }
-
-  end () : DefClass {
-    const x : string[]= [this.docClass.docCl]
-    for (let i = 0; i < this.ns; i++) {
-      const idx = this.aidx[i]
-      // @ts-expect-error
-      x.push((idx.pt === propType.PKEY ? '' : idx.tuple) + ':$' + this.iarg[i])
-    }
-    this.name = x.join('/')
-    DefClass.defClasses.set(this.docClass.svc + '/' + this.name, this)
-    return this
-  }
-
-  defId (args: string[]) : string {
-    const x : string[]= [this.docClass.docCl]
-    for (let i = 0; i < this.ns; i++) {
-      const idx = this.aidx[i]
-      // @ts-expect-error
-      x.push((idx.pt === propType.PKEY ? '' : idx.tuple) + ':$' + args[i])
-    }
-    return x.join('/')
   }
 
 }
 
+export function stats () : string {
+  return `${EnumClass.size} EnumClasses; ${DocClass.size} DocClasses; ${DefClass.size} DefClasses;`
+}
