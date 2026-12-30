@@ -1,7 +1,5 @@
-import { declareSvc, EnumClass, PropType, DocClass, DefClass, stats } from './src-fw/schema'
-import Log from './src-fw/log'
-
-// enum PropType { PKEY, KEY, HKEY, SET, HSET, INT, FLOAT, STRING }
+import { declareSvc, EnumClass, PropType, DocClass, DefClass, stats } from '../src-fw/schema'
+import Log from '../src-fw/log'
 
 const svc = declareSvc('AS2')
 
@@ -11,14 +9,28 @@ new EnumClass(svc, 'section', 'Redaction')
 new EnumClass(svc, 'sujet', 'CoDir')
 // La liste des sujets est déclarée par un utilisateur ayant un credential 'CoDir'
 
-new DocClass(svc, 'Auteur', '', true,
-  { autid_: PropType.PKEY, section: PropType.KEY, nomAuteur: PropType.KEY })
+/*
+    { pk: ['credId'], nohash: true, subClassBy: 'docCl' },
+    undefined,
+    new Map<string, idx>([
+      ['doc', { type: propType.HASH, key: ['docCl', 'docPk'], nohash: true }],
+    ])
+*/
 
-new DocClass(svc, 'Publication', '', true,
-  { pubid_: PropType.PKEY, autid: PropType.KEY, sujets: PropType.HSET, volume: PropType.INT})
+new DocClass(svc, 'Credential',
+  { credId: PropType.K, credName_id: PropType.K})
+  .subClassBy('credName')
+  .nosync()
 
-new DocClass(svc, 'Note', '', true,
-  { pubid_noteid: PropType.PKEY, pubid: PropType.KEY, autid: PropType.KEY} )
+new DocClass(svc, 'Auteur',
+  { autid: PropType.K, section: PropType.KD, nomAuteur: PropType.KHD })
+  .embedCred('credaut')
+
+new DocClass(svc, 'Publication',
+  { pubid: PropType.K, autid: PropType.K, sujets: PropType.LD, volume: PropType.I})
+
+new DocClass(svc, 'Note',
+  { pubid_noteid: PropType.K, pubid: PropType.K, autid: PropType.K} )
 
 /* Credentials pour accès à l'auteur (groupe 0):
   - soit appartenance au comité de rédaction (sans restriction par section)

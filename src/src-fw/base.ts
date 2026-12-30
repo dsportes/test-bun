@@ -71,9 +71,28 @@ export class AppExc {
   111: APP : Exception technique DB / réseau : configuration suspectée
   */
 
-  static assert (obj: any, name: string, op?: any) {
-    if (!obj)
-      throw new AppExc(105, 'unexpected_null_object', op, [name])
+  static assertNN (x: any, name: string, args?: string[], op?: any, ) {
+    if (x) return x
+    const err = new Error()
+    let i : number = err.stack?.indexOf('\n') || 0
+    let s = err.stack?.substring(i + 1) || ''
+    i = s.indexOf('\n')
+    const stack = s.substring(i + 1).trim()
+    const opn = op ? (typeof op === 'string' ? op : (op.opName || '')) : ''
+    const a = args ? (Array.isArray(args) ? args : [args]) : []
+    throw new AppExc(105, 'unexpected_null_object', opn, args || [], stack)
+  }
+
+  static assert (x: any, code: number, label: string, args: any, op?: any ) {
+    if (x) return x
+    const err = new Error()
+    let i : number = err.stack?.indexOf('\n') || 0
+    let s = err.stack?.substring(i + 1) || ''
+    i = s.indexOf('\n')
+    const stack = s.substring(i + 1).trim()
+    const opn = op ? (typeof op === 'string' ? op : (op.opName || '')) : ''
+    const a = args ? (Array.isArray(args) ? args : [args]) : []
+    throw new AppExc(code, label, opn, a, stack)
   }
 
   public code: number

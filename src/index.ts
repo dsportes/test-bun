@@ -1,7 +1,8 @@
 import Log from './src-fw/log'
 
 // import { testSH, testECDH } from './src-fw/crypt'
-import { setupSchema } from './schema'
+import { setupSchema } from './as2/schema'
+import { setupAS2Documents } from './as2/documents'
 
 try {
   /*
@@ -13,6 +14,7 @@ try {
   Log.info('Test ECDH - OK')
   */
   setupSchema()
+  setupAS2Documents()
 } catch (e:any) {
   Log.error(e.toString())
 }

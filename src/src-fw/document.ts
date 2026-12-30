@@ -1,7 +1,7 @@
 import { encode, decode } from '@msgpack/msgpack'
 
 import type { Row } from './base'
-import { DocClass, propType } from './schema'
+import { DocClass, PropType } from './schema'
 import { Registry, $ADocument } from './registry'
 // import { $CredTempl } from './documents'
 
@@ -175,7 +175,7 @@ export class $Document extends $ADocument {
     const dt = this.descriptor
     for(const idx of dt.allIdx()) {
       let indexVal = dt.idxValue(idx, this)
-      if (idx.pt === propType.HKEY || idx.pt === propType.HSET) {
+      if (idx.majorType === PropType.K || idx.majorType === PropType.L) {
         /* Création / mise à jour de l'historique de la propriété
           La valeur de l'index est l'historique mis à jour de la propriété
           et non la valeur de la propriété */

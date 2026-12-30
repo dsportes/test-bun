@@ -5,49 +5,82 @@ import config from '../config'
 const maxHist = config.historyduration
 
 /*
-Les `TYPE` sont: `KEY PKEY HKEY SET HSET INT FLOAT STRING`
-- `PKEY KEY SET` : Index de propriété / tuple **IMMUABLE** de _key_ élémentaire ou _set_
-  - `p1_: KEY` : valeur de l'index hash(v1)
-  - `p1: KEY` : valeur de l'index v1 (sans hash) v1 ayant une syntaxe base64-URL.
-  - `p1_p2: KEY` : valeur de l'index hash(v1 / v2)
-  - `PKEY KEY`: valeur élémentaire
-    - la comparaison est par égalité stricte: `p1 = x1`.
-  - `SET`: set de valeurs: h1;h2;h3 ....
-    - la comparaison `p1 contains_any(x1, x2, ...)` retourne _true_ si une des valeurs du set `p1` est égale à l'une des valeurs x1 ou x2 ou ... 
+Le `TYPE` est codifié sur une lettre et 0, 1 ou 2 lettres d'option `H` et `D`.
+- `I F S` : Index de propriété ayant une valeur supportant les comparaisons d'égalité ou d'ordre (LT LE EQ GE GT). Utilisation dans les _report_.
+  - `I`: integer, `F`: float, `S`: string
 
-- `HKEY HSET` : Index **historisé** de propriété / tuple MUTABLE de _key_ élémentaire ou _set_.
-  - la valeur de l'index est le set de l'historique daté des valeurs : `271@h1;272@h2;....`
-    - `271` : 3 chiffres AAT l'année / trimestre le plus récent où cette valeur a été affectée. A chaque mise à jour cet historique est réduit aux seules valeurs rencontrées au cours des 2 dernières années ce qui évite des historiques à rallonge.
-    - l'index permet de savoir si une valeur x1 **a été un jour (récent)** une valeur de cette propriété / tuple: pour savoir si elle l'est encore ou non il faut lire la vraie valeur de la propriété / tuple dans le document.
-  - `HKEY`: p1 a une valeur élémentaire
-    - la comparaison `p1 contains_any(x1, x2, ...)` retourne _true_ si LA valeur de `p1` a, un jour, été égale à x1 ou à x2 ou ...
-  - `HSET`: set de valeurs: `h1;h2;h3`
-    - TOUTES les valeurs `h1 h2 ...` sont ajoutées à l'historique.
-    - la comparaison `p1 contains_any(x1, x2, ...)` retourne _true_ si une des valeurs du set des valeurs de `p1` a, un jour (récent), été x1 ou x2 ou ... 
-   
-- `INT FLOAT STRING` : Index de propriété ayant une valeur supportant les comparaisons d'égalité ou d'ordre (LT LE EQ GE GT). Utilisation dans les _report_.
+- `K et KH` : clé (_scalaire_). 
+  - `K` : les valeurs sont des _string_ du jeu de caractères base64-URL `a-z A-Z 0-9 - _`.
+    - Pour une propriété `a` de valeur `va` la valeur indexée est `va`.
+    - Pour un tuple `a_b` de valeurs `va` et `vb` la valeur indexée est `va/vb`.
+  - `KH` : les valeurs sont des strings sans limitation, l'index _hache_ les valeurs, la _vraie_ valeur en index de DB est _opaque_.
+    - Pour une propriété `a` de valeur `va` la valeur indexée est `hash(va)`.
+    - Pour un tuple `a_b` de valeurs `va` et `vb` la valeur indexée est `hash(va)/hash(vb)`.
+  - l'opérateur `eq` d'égalité est possible avec une opérande _scalaire_:
+    - `'a' eq 'x1'`
+    - `'a_b' eq 'x1'`
+  - l'opérateur `contains_any` est possible avec un opérande _set_:
+    - `'a' contains_any([x1, x2, ...])` 
+    - `'a_b' contains_any([x1, x2, ...])` 
+    - retournent _true_ si LA valeur de `a` ou `a_b` est égale à `x1` ou à `x2` ou ...
+
+- `L et LH` : liste de clés (tuple interdit), ordonnée et sans doublon.
+  - `L` : les valeurs sont des _string_ du jeu de caractères base64-URL `a-z A-Z 0-9 - _`.
+    - Pour une propriété `a` de valeur `[a1, a2, ... an]` la valeur indexée est `a1,a2,...,an`. La virgule est une terminaison PAS un séparateur.
+    - seul l'opérateur `contains_any` est possible:
+      - `'a' contains_any([x1, x2, ...])` 
+      - retourne _true_ si une des valeurs de `a` est égale à `x1` ou à `x2` ou ...
+  - `LH` : les valeurs sont des strings sans limitation, l'index _hache_ les valeurs, la _vraie_ valeur en index de DB est _opaque_.
+    - Pour une propriété `a` de valeur `[a1, a2, ... an]` la valeur indexée est `hash(a1),hash(a2),...,hash(an)`.
+    - seul l'opérateur `contains_any` est possible:
+      - `'a' contains_any([x1, x2, ...])` 
+      - retourne _true_ si une des valeurs _hachée_ de `a` est égale à une des valeurs _hachées_ `x1` ou à `x2` ou ...
+
+- Option `D` _index daté_ pour les types `K` et `L`: `KD KHD LD LHD`
+  - quand la propriété / tuple est MODIFIABLE ET que le document est _synchronisable_, l'index est une **séquence datée de valeurs**: `271@x1;272@x2;....`
+  - pour `KHD LHD`, les _hash_ des valeurs sont considérées, pas les valeurs elle-mêmes.
+  - `271` : instant (d'après la date_heure de l'opération) le plus récent où cette valeur a été affectée.
+  - A chaque mise à jour la séquence est réduite aux seules valeurs rencontrées au cours des 2 dernières années afin d'éviter des historiques à rallonge.
+  - l'index permet de savoir si une valeur `x1` **a été un jour (récent)** une valeur de cette propriété / tuple: pour savoir si elle l'est encore ou non il faut lire la vraie valeur de la propriété / tuple dans le document.
+  - `KD KHD`: la propriété 'a' ou le tuple 'a_b' a une valeur élémentaire.
+    - l'opérateur `eq` d'égalité est possible avec un opérande _scalaire_:
+      - `'a' eq 'x1'` retourne _true_ si la valeur _actuelle_ (la plus récente) est `x1`.
+      - `'a_b' eq 'x1'` retourne _true_ si la valeur _actuelle_ (la plus récente) est `x1`.
+    - l'opérateur `contains_any` est possible avec un opérande _set_:
+      - `'a' contains_any([x1, x2, ...])` 
+      - `'a_b' contains_any([x1, x2, ...])` 
+      - retournent _true_ si LA valeur de `a` ou `a_b` a été _un jour récent_ été égale à `x1` ou à `x2` ou ...
+  - `SD SHD`: la propriété 'a' est un set de valeurs: `a1,a2,...,an,`
+    - seul l'opérateur `contains_any` est possible:
+      - `'a' contains_any([x1, x2, ...])` 
+      - retourne _true_ si une des valeurs de `a` a été _un jour récent_ été égale à `x1` ou à `x2` ou ...
+
+L'analyse du TYPE d'un index aboutit à un certain nombre de _flags_:
+- `majorType`: 'K L I F S'
+- `isPk`: boolean
+- `isList`: boolean
+- `isHash`: boolean
+- `isDated`: boolean
 */
-export enum PropType { PKEY, KEY, HKEY, SET, HSET, INT, FLOAT, STRING }
+export enum PropType { I, F, S, K, L, KH, LH, KD, LD, KHD, LHD }
+const majorTypes = [PropType.I, PropType.F,  PropType.S, PropType.K, PropType.L, 
+    PropType.K, PropType.L, PropType.K, PropType.L, PropType.K, PropType.L]
 
 export type Idx = {
   name: string
   pt: PropType
   tuple: string[]
-  nohash: boolean
-}
-
-const assert = (x: any, code: string, label: string) : any => {
-  if (!x) throw new AppExc(3, code, '', [label])
-  return x
+  majorType: PropType
+  isPk: boolean
+  isList: boolean
+  isHash: boolean
+  isDated: boolean
+  isTuple: boolean
 }
 
 const services: Set<string> = new Set()
 export const declareSvc = (svc: string) : string => { 
-  services.add(assert(Syntax.svc(svc), 'svcsyntax', svc)) 
-  return svc
-}
-export const assertSvc = (svc: string) : string => { 
-  if (!services.has(svc)) throw new AppExc(3, 'unknownsvc', '', [svc])
+  services.add(AppExc.assert(Syntax.svc(svc), 3, 'svc_syntax', [svc])) 
   return svc
 }
 
@@ -66,13 +99,16 @@ export class Syntax {
 
   static readonly regprop = /^[a-zA-Z][a-zA-Z0-9]*$/
   static prop = (n: string) : string => { return this.regprop.test(n) ? n : ''}
+
+  static readonly regb64 = /^[a-zA-Z0-9-_]*$/
+  static b64 = (n: string) : string => { return this.regprop.test(n) ? n : ''}
 }
 
 export class EnumClass {
   private static enumClasses: Map<string, EnumClass> = new Map()
   /* Retourne le descriptif de la classe d'énumération svc/name - AppExc si non trouvé */
   static of (svc: string, name: string) : EnumClass {
-    return assert(this.enumClasses.get(svc + '/' + name), 'unknownenumclass', svc + '/' + name)
+    return AppExc.assert(this.enumClasses.get(svc + '/' + name), 3, 'unknown_enum_class', [svc + '/' + name])
   }
   static get size () { return this.enumClasses.size }
 
@@ -88,7 +124,7 @@ export class EnumClass {
     - enumValues: SINON liste explicite des couples [code, label]
   */
   constructor (svc: string, name: string, enumCred?: string,  enumValues?: CodeLabel[] ){
-    this.svc = assertSvc(Syntax.svc(svc))
+    this.svc = AppExc.assert(Syntax.svc(svc), 3, 'svc_syntax', svc)
     this.name = Syntax.enum(name)
     if (enumCred) this.enumCred = Syntax.doc(enumCred)
     else this.enumValues = enumValues
@@ -110,7 +146,7 @@ export class DocClass {
 
   /* Retourne le descriptif de la classe de document svc/docCl - AppExc si non trouvé */
   static of (svc: string, docCl: string) : DocClass {
-    return assert(this.docClasses.get(svc + '/' + docCl), 'unknowndocclass', svc + '/' + docCl)
+    return AppExc.assert(this.docClasses.get(svc + '/' + docCl), 3, 'unknown_doc_class', svc + '/' + docCl)
   }
 
   get fullName () : string { return this.svc + '/' + this.docCl }
@@ -123,15 +159,11 @@ export class DocClass {
     return prop ? this.subClasses.get(prop) : this.defaultClass
   }
 
-  setClass (clazz: Function, prop? : string) {
-    if (prop) this.subClasses.set(assert(Syntax.prop(prop), 'docclasspropsyntax', this.fullName + '.' + prop), clazz)
-    else this.defaultClass = clazz
-  }
-
   readonly svc: string
   readonly docCl: string
-  readonly subClBy: string
-  readonly sync: boolean
+  subClBy: string = ''
+  isSync: boolean = true
+  embedCredName: string = ''
   readonly pk!: Idx
   private indexes: Map<string, Idx> = new Map()
   private subClasses: Map<string, Function> = new Map()
@@ -144,44 +176,73 @@ export class DocClass {
 
   /* Retourne le descriptif de l'index 'p1_p2' - AppExc si non trouvé */
   idxOf (name: string) : Idx {
-    return assert(this.indexes.get(name), 'unknowndocclassprop', this.fullName + '.' + name)
+    return AppExc.assert(this.indexes.get(name), 3, 'unknown_docclass_prop', this.fullName + '.' + name)
   }
 
   /* Déclaration d'une classe de document
     - `svc`: code du service
     - `docCl`: nom de la classe du document.
     - `subClBy`: il existe une sous-classe d'implementation selon la valeur de cette propriété
-    - `sync`: true si le document est _synchronisable_
-    - `indexes: { p1_p2: TYPE, p3: TYPE ... }`
-      - une entrée par _index_ donne, le nom de la propriété `p1` (ou `p1_`) ou le tuple `p2_p3`.
-      - le premier index cité est la _clé primaire_, type `PKEY` (c'est la seule de ce type).
-    p1_ : indique que p1 est un base64 ET n'a pas a être haché. 
-    p1_p2_ : le dernier _ est ignoré.
+    - `sync`: true si le document est _synchronisable_. Remarques: 
+      - un document peut être _sync_ et n'avoir aucun index daté.
+      - si un document a au moins UN index daté, il doit être _sync_.
+    - `indexes: { p1_p2: PropType, p3: ProptType ... }`
+      - une entrée par _index_ donne, le nom de la propriété `p1` ou le tuple `p1_p2`.
+      - le premier index cité est la _clé primaire_, type `K ou KH`.
   */
-  constructor (svc: string, docCl: string, subClBy: string, sync: boolean, indexes: any) {
-    this.svc = assertSvc(Syntax.svc(svc))
+  constructor (svc: string, docCl: string, indexes: any) {
+    AppExc.assert(services.has(svc), 3, 'unknown_svc', svc)
+    this.svc = svc
     this.docCl = Syntax.doc(docCl)
-    if (DocClass.docClasses.has(this.fullName))
-      assert(docCl, 'duplicatedocclass', this.fullName)
-    this.subClBy = subClBy ? Syntax.prop(subClBy) : ''
-    this.sync = sync
+    AppExc.assert(!DocClass.docClasses.has(this.fullName), 3, 'duplicate_docclass', this.fullName)
 
-    for(const p in indexes) {
-      const pt: PropType = indexes[p]
-      const nohash = p.endsWith('_')
-      const name =  nohash ? p.substring(0, p.length - 1) : p
-      assert(!this.indexes.has(name), 'duplicatedocclassprop', this.fullName + '.' + name)
+    for(const name in indexes) {
+      AppExc.assert(!this.indexes.has(name), 3, 'duplicate_docclass_prop', this.fullName + '.' + name)
+      const pt: PropType = indexes[name]
+      // @ts-expect-error
+      const majorType: PropType = majorTypes[pt]
+      if (this.indexes.size === 0)
+        AppExc.assert(pt === PropType.K || pt === PropType.KH, 3, 'docclass_prop_pk_type', this.fullName + '.' + name)
       const tuple = name.split('_')
-      for (const x of tuple) assert(Syntax.prop(x), 'docclasspropsyntax', this.fullName + '.' + x)
-      assert(!(pt > PropType.HKEY && tuple.length !== 1), 'tupleforbidden', this.fullName + '.' + p)
-      assert(!((pt === PropType.HKEY || pt === PropType.HSET) && !this.sync), 'docclasssyncrequired', this.fullName + '.' + p)
-      const idx =  { name, nohash, pt, tuple }
-      this.indexes.set(p, idx)
-      if (!this.pk && pt === PropType.PKEY) this.pk = idx
-    }
-    assert(this.pk, 'docclasswithoutpk', this.fullName)
-    
+      for (const x of tuple) AppExc.assert(Syntax.prop(x), 3, 'docclass_prop_syntax', this.fullName + '.' + x)
+      if (tuple.length !== 1) AppExc.assert(majorType === PropType.K, 3, 'tuple_forbidden', this.fullName + '.' + name)  
+      const idx =  { name, pt, tuple, majorType,
+        isPk: this.indexes.size === 0,
+        isList: majorType === PropType.L,
+        isHash: pt === PropType.KH || pt === PropType.KHD || pt === PropType.LH || pt === PropType.LHD,
+        isTuple: tuple.length !== 1,
+        isDated: pt === PropType.KHD || pt === PropType.LHD
+      }
+      this.indexes.set(name, idx)
+      if (tuple.length === 1) this.pk = idx
+    }    
     DocClass.docClasses.set(this.fullName, this)
+  }
+
+  subClassBy (prop: string) : DocClass {
+    this.subClBy = prop ? Syntax.prop(prop) : ''
+    return this
+  }
+
+  embedCred (credName: string) : DocClass {
+    this.embedCredName = credName
+    return this
+  }
+
+  nosync () : DocClass {
+    this.isSync = false
+    return this
+  }
+
+  // Par Registry pour register de la classe d'implémentation du document
+  // Pour une sub-class, value valeur de la propriété subClBy
+  setClass (clazz: Function, value? : string) {
+    if (value) {
+      AppExc.assert(Syntax.b64(value), 3, 'doc_subclass_prop_value', this.fullName + '.' + value)
+      AppExc.assert(this.subClBy, 3, 'doc_subclass_nosubcl', this.fullName + '.' + value)
+      this.subClasses.set(value, clazz)
+    }
+    else this.defaultClass = clazz
   }
 
   /* Retourne la valeur indexable de la propriété 'idx' dans l'objet obj seon son TYPE
@@ -195,27 +256,27 @@ export class DocClass {
   idxValue (idx: Idx, obj: any ) : any {
     const name = idx.name
     switch (idx.pt) {
-      case PropType.INT : return obj[name] || 0
-      case PropType.FLOAT : return obj[name] || 0.0
-      case PropType.STRING : return obj[name] || ''
+      case PropType.I : return obj[name] || 0
+      case PropType.F : return obj[name] || 0.0
+      case PropType.S : return obj[name] || ''
     }
-    const np = idx.tuple.length
-    if (idx.pt <= PropType.HKEY) {
-      // Proriété / tuple ayant des valeurs élémentaires
-      const vals: string[] = new Array(np)
-      for (let i = 0; i < idx.tuple.length; i++) {
-        const n = idx.tuple[i]
-        // @ts-expect-error
-        const v = obj[n] || ''
-        vals[i] = idx.nohash && np === 1 ? v : Crypt.shaS(v)
-      }
-      return np === 1 ? vals[0] : vals.sort().join(',') + ','
+    if (idx.isList) {
+      // List : 'a1,a2,...an,' OU 'ha1,ha2,...,han,' OU ''
+      const v = obj[name]
+      if (!v || (!Array.isArray(v))) return ''
+      const vals: string[] = []
+      for (const vx of v)
+        vals.push(idx.isHash ? (vx ? Crypt.shaS(vx) : '') : (vx ? vx : ''))
+      return (vals.length ? vals.sort().join(',') : (vals.length === 1 ? vals[0] : '')) + ','
     }
-    const v = obj[name]
-    if (!v || (!Array.isArray(v))) return ''
-    const vals: string[] = []
-    for (const vx of v) vals.push(vx ? Crypt.shaS(vx) : '')
-    return vals.sort().join(',') + ','
+    // Tuple : 'a1' OU 'ha1' OU 'a1/b1' OU 'ha1/hb1'
+    const vals: string[] = new Array(idx.tuple.length)
+    for (let i = 0; i < idx.tuple.length; i++) {
+      // @ts-expect-error
+      const v = obj[idx.tuple[i]] || ''
+      vals[i] = idx.isHash ? Crypt.shaS(v) : v
+    }
+    return vals.join('/')
   }
 
   /* Construit et normalise un historique de valeurs :
@@ -223,6 +284,7 @@ export class DocClass {
     - value: valeur actuelle du set: v9,v8,v1
     - v : version: t3
   Retourne le nouvel historique: t3:v9,v8,v1, t2:v2, t1:v3, (t0 trop vieux disparaît de l'historique)
+  - les valeurs v sont 'a1/a2' pour un tuple
   - historique: t2:v1,v2, t1:v3 t0:v4,v5,
     - A t2 (valeur la plus récente), la propriété avait pour valeur : v1 v2
     - A t1 (antérieurement à t2), la propriété avait la valeur v3 (et peut-être v1 et / ou v2)
@@ -239,7 +301,7 @@ export class DocClass {
     for (let i = 0; i < bef.length; i++) {
       const s = bef[i]
       // @ts-expect-error
-      const j = s.indexOf(':'); const t = parseInt(s.substring(0,i)); const a = s.substring(i + 1).split(',')
+      const j = s.indexOf(':'); const t = parseInt(s.substring(0,j)); const a = s.substring(j + 1).split(',')
       if (v - t > maxHist) {
         if (i === 0) return  v + ':' + value
         break
@@ -308,7 +370,7 @@ export class DefClass {
   static get size () { return this.defClasses.size }
 
   static of (svc: string, name: string) : DefClass { 
-    return assert(this.defClasses.get(svc + '/' + name), 'defclassnotfound', svc + '/' + name)
+    return AppExc.assert(this.defClasses.get(svc + '/' + name), 3, 'defclass_not_found', svc + '/' + name)
   }
 
   docClass: DocClass
@@ -324,12 +386,17 @@ export class DefClass {
     this.name = this.docClass.docCl
     if (tupleP) {
       this.tupleP = this.docClass.idxOf(tupleP)
-      assert(this.tupleP.pt <= PropType.HSET, 'defselptype', this.docClass.fullName + '.' + this.tupleP?.name)
+      // une sélection ne peut porter que sur des index K ou L
+      AppExc.assert(this.tupleP.majorType >= PropType.K, 3, 'defclass_sel_p_type', this.docClass.fullName + '.' + this.tupleP?.name)
       this.name += '/' + tupleP
       if (tupleS) {
-        assert(this.tupleP.pt !== PropType.PKEY, 'defselsafterpk', this.docClass.fullName + '.' + this.tupleP?.name)
+        // aucune sélection secondaire après une sélection sur pk
+        AppExc.assert(!this.tupleP.isPk, 3, 'defclass_sel_s_afterpk', this.docClass.fullName + '.' + this.tupleP?.name)
         this.tupleS = this.docClass.idxOf(tupleS)
-        assert(this.tupleS.pt <= PropType.HSET, 'defselstype', this.docClass.fullName + '.' + this.tupleS?.name)
+        // une sélection sur pk doit être primaire, pas secondaire
+        AppExc.assert(!this.tupleS.isPk, 3, 'defclass_sel_s_ispk', this.docClass.fullName + '.' + this.tupleS?.name)
+        // une sélection ne peut porter que sur des index K ou L
+        AppExc.assert(this.tupleS.majorType >= PropType.K, 3, 'defclass_sel_s_type', this.docClass.fullName + '.' + this.tupleS?.name)
       }
       this.name += '/' + tupleS
     }
@@ -337,8 +404,8 @@ export class DefClass {
   }
 
   private credx (igrp: number, credName: string) {
-    assert(igrp >= 0 && igrp <= 1, 'defcredigrp1', this.docClass.fullName + '[' + igrp + ']')
-    assert((this.tupleP && igrp === 0) || (this.tupleS && igrp === 1), 'defcredigrp2', this.docClass.fullName + '[' + igrp + ']')
+    AppExc.assert(igrp >= 0 && igrp <= 1, 3, 'defclass_cred_igrp1', this.docClass.fullName + '[' + igrp + ']')
+    AppExc.assert((this.tupleP && igrp === 0) || (this.tupleS && igrp === 1), 3, 'defclass_cred_igrp2', this.docClass.fullName + '[' + igrp + ']')
     // TODO check credName
   }
 
@@ -353,7 +420,7 @@ export class DefClass {
   credB (igrp: number, credName: string, iarg: number) : DefClass {
     this.credx(igrp, credName) 
     const dc = new DefCred(DefCredType.B, credName)
-    assert(iarg >= 0 && iarg < this.nbArgs, 'defcrediargb', this.docClass.fullName + '[' + igrp + ']')
+    AppExc.assert(iarg >= 0 && iarg < this.nbArgs, 3, 'defclass_credb_iarg', this.docClass.fullName + '[' + igrp + ']')
     dc.iarg = iarg
     this.creds[igrp]?.push(dc)
     return this
@@ -362,7 +429,7 @@ export class DefClass {
   credC (igrp: number, credName: string, docCl: string, iarg: number, tuple: string) : DefClass {
     this.credx(igrp, credName) 
     const dc = new DefCred(DefCredType.B, credName)
-    assert(iarg >= 0 && iarg < this.nbArgs, 'defcrediargc', this.docClass.fullName + '[' + igrp + ']')
+    AppExc.assert(iarg >= 0 && iarg < this.nbArgs, 3, 'defclass_credc_iarg', this.docClass.fullName + '[' + igrp + ']')
     dc.iarg = iarg
     dc.docCl = DocClass.of(this.docClass.svc, docCl)
     dc.idx = dc.docCl.idxOf(tuple)

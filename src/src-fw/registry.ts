@@ -2,10 +2,10 @@ import { AppExc } from './base'
 import { DocClass } from './schema'
 
 export class Registry {
-  /*
-  // Map des classes enregistrées par svc / docCl
+  // Map des classes enregistrées par svc / docCl / subCl
   private static constructors: Map<string, Function> = new Map()
 
+  /*
   // private static descriptorsByDbName: Map<string, Descriptor> = new Map()
 
   static get allClasses () : string[] {
@@ -24,21 +24,32 @@ export class Registry {
   }
   */
 
-  static register (clazz: Function, docClass: DocClass) {
+  static register (clazz: Function, svc: string, docCl: string) {
+    const docClass = DocClass.of(svc, docCl)
     docClass.setClass(clazz)
     const cl = clazz as any
     cl._descriptor = docClass
+    this.constructors.set(docClass.fullName, clazz)
   }
 
+  /* Enregistre une sous-classe de document:
+    - clazz: classe à enregistrer.
+    - parentClazz: sa classe parent dont elle hérite
+    - subCl: VALEUR de la propriété déclarée comme définissant des sous-classes
+  */
   static registerSubClass (clazz: Function, parentClazz: Function, subCl: string) {
     const pc = parentClazz as any
     const d : DocClass = (parentClazz as any)['_descriptor'] as DocClass
-    if (!d)
-      return new AppExc(3, 'subclass_without_parent_descriptor', 'RegisterSubClass', [clazz.name])
+    AppExc.assert(d, 3, 'subclass_without_parent_class', [clazz.name])
     d.setClass(clazz, subCl)
     const cl = clazz as any
     cl._parentClazz = pc
     cl._subCl = subCl
+    this.constructors.set(d.fullName + '/' + subCl, clazz)
+  }
+
+  static stats() {
+    return `${this.constructors.size} document classes; ${this.regOp.size} operation classes;`
   }
 
   /*
